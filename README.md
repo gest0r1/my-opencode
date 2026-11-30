@@ -132,6 +132,17 @@ server {
 
 Для прокси в контейнере выполните команду создания группы, затем заранее создайте на хосте `/run/my-opencode-verifier` командой `install -d -o root -g root -m 755 /run/my-opencode-verifier`. Смонтируйте каталог в контейнер по тому же пути и предоставьте процессу прокси дополнительную группу, соответствующую GID из `getent group opencode-approval-proxy` на хосте. Для другого прокси настройте тот же HTTPS-адрес, Unix-сокет и передачу `Host`.
 
+В **Nginx Proxy Manager 2.15.1** создайте отдельный **Proxy Host**. В **Details** укажите ASCII-имя поддомена, **Scheme** `http`, **Forward Hostname / IP** `127.0.0.1`, **Forward Port** `1`, **Access List** `Publicly Accessible`. Поля IP и порта обязательны в форме. Маршрут задаётся блоком `location /` во вкладке **Advanced**:
+
+```nginx
+location / {
+    proxy_set_header Host $http_host;
+    proxy_pass http://unix:/run/my-opencode-verifier/http.sock;
+}
+```
+
+Во вкладке **SSL** выберите действующий сертификат поддомена или запросите новый и включите **Force SSL**. После сохранения на первом переходе запрос `/healthz` по HTTPS обычно вернёт `502`. После подключения сокета и запуска верификатора ожидается `204`. Учитывайте пользователя рабочего процесса внутри контейнера: директива `user` в `docker exec <контейнер> nginx -T` показывает настроенную учётную запись. `opencode-approval` создаёт установщик для верификатора.
+
 **3. Проверьте dev-контур, если он зарегистрирован на VPS.** Подготовьте его по разделу [«Подготовка зарегистрированного dev-контура»](#подготовка-зарегистрированного-dev-контура). Команда `/usr/local/sbin/opencode-deploy-target --check-isolation`, запущенная от `root`, должна вывести `Dev deploy isolation: opencode-dev` до перехода.
 
 **4. Установите из `main`.** Войдите по внешнему SSH как `root`, проверьте доступ `gh auth status` и замените `approval.example.com` на свой адрес. При необходимости задайте `OPENCHAMBER_BIND_HOST` и `OPENCHAMBER_BIND_PORT` для интерфейса OpenChamber. Их значения по умолчанию `0.0.0.0` и `3000`.
