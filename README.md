@@ -132,7 +132,7 @@ server {
 
 Для прокси в контейнере выполните команду создания группы, затем заранее создайте на хосте `/run/my-opencode-verifier` командой `install -d -o root -g root -m 755 /run/my-opencode-verifier`. Смонтируйте каталог в контейнер по тому же пути и предоставьте процессу прокси дополнительную группу, соответствующую GID из `getent group opencode-approval-proxy` на хосте. Для другого прокси настройте тот же HTTPS-адрес, Unix-сокет и передачу `Host`.
 
-В **Nginx Proxy Manager 2.15.1** создайте отдельный **Proxy Host**. В **Details** укажите ASCII-имя поддомена, **Scheme** `http`, **Forward Hostname / IP** `127.0.0.1`, **Forward Port** `1`, **Access List** `Publicly Accessible`. Поля IP и порта обязательны в форме. Маршрут задаётся блоком `location /` во вкладке **Advanced**:
+В **Nginx Proxy Manager 2.15.1** создайте отдельный **Proxy Host**. В **Details** укажите ASCII-имя поддомена, **Scheme** `http`, **Forward Hostname / IP** `127.0.0.1`, **Forward Port** `1`, **Access List** `Publicly Accessible`. Поля IP и порта обязательны в форме. В окне редактирования нажмите шестерёнку **Settings** справа от вкладки **SSL**. В открывшееся поле **Custom Nginx Configuration** вставьте блок `location /`:
 
 ```nginx
 location / {
