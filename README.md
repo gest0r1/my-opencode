@@ -147,11 +147,11 @@ location / {
 
 **3. Проверьте dev-контур, если он зарегистрирован на VPS.** Подготовьте его по разделу [«Подготовка зарегистрированного dev-контура»](#подготовка-зарегистрированного-dev-контура). Команда `/usr/local/sbin/opencode-deploy-target --check-isolation`, запущенная от `root`, должна вывести `Dev deploy isolation: opencode-dev` до перехода.
 
-**4. Установите из `main`.** Войдите по внешнему SSH как `root`, проверьте доступ `gh auth status` и замените `approval.example.com` на свой адрес. При необходимости задайте `OPENCHAMBER_BIND_HOST` и `OPENCHAMBER_BIND_PORT` для интерфейса OpenChamber. Их значения по умолчанию `0.0.0.0` и `3000`.
+**4. Установите из `main`.** Когда HTTPS-прокси настроен и проверка зарегистрированного dev-контура прошла, войдите по внешнему SSH как `root`. Проверьте доступ командой `gh auth status`. Замените `https://approval.example.com` на свой HTTPS-адрес Passkey в ASCII-записи. Установщик сам определит точные SHA из `main` в обоих репозиториях. При необходимости задайте `OPENCHAMBER_BIND_HOST` и `OPENCHAMBER_BIND_PORT` для интерфейса OpenChamber. Их значения по умолчанию `0.0.0.0` и `3000`.
 
 ```bash
 (
-  set -o pipefail
+  set -e -o pipefail
   gh api -H 'Accept: application/vnd.github.raw' \
     'repos/gest0r1/my-opencode/contents/install-openchamber.sh?ref=main' |
     OPENCHAMBER_OWNER_APPROVAL_ORIGIN=https://approval.example.com \
@@ -232,11 +232,7 @@ gh api -H 'Accept: application/vnd.github.raw' \
 
 Так wrapper, core, private config и OpenChamber release относятся к заранее выбранным immutable commits.
 
-Если команда запущена из terminal, который обслуживает текущий OpenChamber, `OPENCHAMBER_RESTART_MODE=auto` сохранит текущую консоль и при необходимости оставит `PENDING APPLY`. Для окончательного применения с SSH/внешней консоли повторить ту же установку с:
-
-```bash
-OPENCHAMBER_RESTART_MODE=now
-```
+Режим `auto` может оставить пакет в состоянии `PENDING APPLY`, если OpenChamber уже работает. Для активации повторите команду из внешнего SSH с `OPENCHAMBER_RESTART_MODE=now`.
 
 ## Проверка после установки
 
@@ -256,7 +252,16 @@ OpenChamber 2.8.0
 
 ## Повторные обновления
 
-Для обновления из `main` используется тот же `install-openchamber.sh`. Отдельный clone и `git pull` на сервере не нужны.
+После первого перехода установщик читает сохранённый адрес Passkey. Для повторного обновления запустите из внешнего SSH как `root`:
+
+```bash
+(
+  set -e -o pipefail
+  gh api -H 'Accept: application/vnd.github.raw' \
+    'repos/gest0r1/my-opencode/contents/install-openchamber.sh?ref=main' |
+    OPENCHAMBER_RESTART_MODE=now bash
+)
+```
 
 Встроенный `openchamber update` не является каноническим механизмом для нашего fork: установка должна идти через verified release manifest/package из `gest0r1/openchamber-ru`.
 
