@@ -1,4 +1,4 @@
-name: OpenCode pin and OpenChamber 2.8 SDK compatibility
+name: OpenCode pin and OpenChamber 2.11 SDK compatibility
 
 on:
   pull_request:
@@ -6,6 +6,10 @@ on:
       - config/opencode/package.json
       - config/opencode/bun.lock
       - install.sh
+      - install-openchamber.sh
+      - scripts/install-openchamber-root.sh
+      - scripts/install-openchamber-unified.sh
+      - README.md
       - scripts/install-opencode-generation.sh
       - scripts/install-openchamber-v2-core.sh
       - scripts/check-opencode-pins.mjs
@@ -16,6 +20,10 @@ on:
       - config/opencode/package.json
       - config/opencode/bun.lock
       - install.sh
+      - install-openchamber.sh
+      - scripts/install-openchamber-root.sh
+      - scripts/install-openchamber-unified.sh
+      - README.md
       - scripts/install-opencode-generation.sh
       - scripts/install-openchamber-v2-core.sh
       - scripts/check-opencode-pins.mjs
@@ -38,12 +46,15 @@ jobs:
           set -Eeuo pipefail
           node scripts/check-opencode-pins.mjs
           bash -n install.sh
+          bash -n install-openchamber.sh
+          bash -n scripts/install-openchamber-root.sh
+          bash -n scripts/install-openchamber-unified.sh
           bash -n scripts/install-opencode-generation.sh
           bash -n scripts/install-openchamber-v2-core.sh
       - name: Install lockfile with no resolver drift
         working-directory: config/opencode
         run: bun install --frozen-lockfile --ignore-scripts
-      - name: Verify installed SDK matches OpenChamber 2.8.0 dependency line
+      - name: Verify installed SDK matches OpenChamber 2.11.0 dependency line
         working-directory: config/opencode
         run: |
           node --input-type=module - <<'NODE'
@@ -51,8 +62,8 @@ jobs:
           import fs from 'node:fs';
           for (const name of ['ai','client','plugin','protocol','schema','util']) {
             const pkg = JSON.parse(fs.readFileSync('node_modules/@opencode/' + name + '/package.json', 'utf8'));
-            assert.equal(pkg.version, '2.3.2', name + ' SDK must match OpenChamber 2.8.0');
+            assert.equal(pkg.version, '2.6.4', name + ' SDK must match OpenChamber 2.11.0');
           }
-          console.log('PASS: all six OpenCode SDK packages pinned to v2.3.2');
+          console.log('PASS: all six OpenCode SDK packages pinned to v2.6.4');
           NODE
           bun -e "import('@opencode/client').then(m => { if (typeof m.OpenCode?.make !== 'function') throw Error('OpenCode client API unavailable'); console.log('PASS: SDK client import') })"

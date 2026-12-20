@@ -12,14 +12,14 @@ Before merging upstream or upgrading OpenCode:
    upstream changes to the current pin, including API, events and plugin hooks.
 2. Choose one compatible OpenCode version for both repositories. Confirm the
    CLI, client, schema, protocol and plugin packages exist for that version.
-3. In this repository, move the defaults in `install.sh`, `install-openchamber.sh`,
+3. In this repository, move the defaults in `install.sh`, `scripts/install-openchamber-unified.sh`,
    `scripts/install-opencode-generation.sh` and
    `scripts/install-openchamber-v2-core.sh`, plus
    `config/opencode/package.json` and the README versions, together. When the
-   OpenChamber RU release changes, move `OPENCHAMBER_EXPECTED_VERSION` in
-   `install-openchamber.sh` (the single source) and the copies the pin check names. Regenerate the plugin lockfile with
+   OpenChamber RU release changes, move `EXPECTED_OPENCHAMBER_VERSION` in
+   `scripts/install-openchamber-unified.sh` and the legacy cutover copy. Regenerate the plugin lockfile with
    Bun; never change a package version while retaining its old integrity hash.
-4. In OpenChamber, update the manifests, Electron CLI pin, Docker CLI and
+4. In OpenChamber, update the manifests, bundled web and Electron servers, Nix inputs and
    lockfile as required by its canonical OpenCode skill. The minimum supported
    version is a capability floor, not a pin: raise it only when a consumed API
    requires that change.

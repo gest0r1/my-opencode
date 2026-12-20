@@ -32,8 +32,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 OPENCODE_SERVICE_PASSWORD=fixture
 source <(sed -n '/^opencode_has_work() {/,/^# Auto is non-disruptive/{ /^# Auto is non-disruptive/d; p; }' "$COORD")
-installed_opencode=2.3.2
-live_opencode=2.3.2
+installed_opencode=2.6.4
+live_opencode=2.6.4
 calls="$TMP/calls"
 curl() {
   local output='' url=''
@@ -48,7 +48,7 @@ curl() {
     */api/session/active)
       [[ "$inventory" != unavailable ]] || return 22
       printf '%s' "$inventory" > "$output";;
-    */api/info) printf '%s' '{"data":{"version":"2.3.2"}}' > "$output";;
+    */api/info) printf '%s' '{"data":{"version":"2.6.4"}}' > "$output";;
     *) return 2;;
   esac
 }
@@ -70,5 +70,5 @@ inventory='{"data":{}}'
 live_opencode=2.2.7
 : > "$calls"
 restart_opencode_if_needed
-[[ "$(wc -l < "$calls")" == 2 && "$live_opencode" == 2.3.2 ]]
+[[ "$(wc -l < "$calls")" == 2 && "$live_opencode" == 2.6.4 ]]
 echo 'PASS: idle server retained, busy/unverified server restarted, live version mismatch reconciled'

@@ -8,8 +8,8 @@ CONFIG_REPO="${OPENCODE_CONFIG_REPO:-gest0r1/my-opencode}"
 CONFIG_SHA="${OPENCODE_CONFIG_REF:?Exact my-opencode commit is required}"
 APP_REPO="${OPENCHAMBER_REPO:-gest0r1/openchamber-ru}"
 APP_SHA="${OPENCHAMBER_REF:?Exact OpenChamber commit is required}"
-EXPECTED_OPENCHAMBER_VERSION=2.8.0
-EXPECTED_OPENCODE_VERSION=2.3.2
+EXPECTED_OPENCHAMBER_VERSION=2.11.0
+EXPECTED_OPENCODE_VERSION=2.6.4
 STATE=/var/lib/my-openchamber
 POLICY=/etc/my-opencode
 LIB=/usr/local/lib/my-opencode
@@ -202,7 +202,7 @@ rollback() {
   exit "$result"
 }
 health() {
-  curl -fsS --max-time 2 "$loopback/health" | python3 -c 'import json,sys;h=json.load(sys.stdin);sys.exit(not(h.get("openchamberVersion")=="2.8.0" and h.get("openCodeRunning") is True and h.get("opencodeLaunchBinary")))'
+  curl -fsS --max-time 2 "$loopback/health" | python3 -c 'import json,sys;h=json.load(sys.stdin);sys.exit(not(h.get("openchamberVersion")==sys.argv[1] and h.get("openCodeRunning") is True and h.get("opencodeLaunchBinary")))' "$EXPECTED_OPENCHAMBER_VERSION"
 }
 managed_opencode() {
   local pid child

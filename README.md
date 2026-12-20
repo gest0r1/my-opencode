@@ -9,11 +9,11 @@
 
 ## Целевые версии ветки 2.x
 
-- OpenCode: `2.3.2`
-- OpenChamber RU: `2.8.0`
+- OpenCode: `2.6.4`
+- OpenChamber RU: `2.11.0`
 - архитектура runtime: Linux x64
 
-Версии включены в `main`; связанные репозитории:
+Перед установкой проверьте версии и SHA обеих веток по [плану обновления](project/upstream-update-20261220.md). Для установки с `main` сначала дождитесь слияния обоих PR и проверенного пакета OpenChamber.
 
 - `gest0r1/my-opencode@main`
 - `gest0r1/openchamber-ru@main`
@@ -87,13 +87,13 @@ gh api -H 'Accept: application/vnd.github.raw' \
   | OPENCODE_CONFIG_REF=main bash
 ```
 
-Standalone `install.sh` делегирует полную установку в `scripts/install-opencode-generation.sh`: устанавливает OpenCode `2.3.2`, атомарно подготавливает и переключает config/skills generation, нормализует OpenCode 2.x paths и сохраняет существующие credentials/runtime secrets. Binary-only fast path используется только из pinned OpenChamber orchestration, когда state подтверждает, что exact config SHA уже активен.
+Standalone `install.sh` делегирует полную установку в `scripts/install-opencode-generation.sh`: устанавливает OpenCode `2.6.4`, атомарно подготавливает и переключает config/skills generation, нормализует OpenCode 2.x paths и сохраняет существующие credentials/runtime secrets. Binary-only fast path используется только из pinned OpenChamber orchestration, когда state подтверждает, что exact config SHA уже активен.
 
 ## OpenCode + OpenChamber RU 2.x
 
 ### Runtime OpenChamber и независимое подтверждение
 
-Системный `openchamber.service` работает от `opencode`. Он запускает единственный managed OpenCode `2.3.2` от того же пользователя. Проекты, Chats, плагины и данные OpenCode остаются в профиле `opencode`. Дистрибутив хранит проверенные web-пакеты под `/var/lib/my-openchamber/runtime/releases/<package-sha256>` и атомарно переключает `current`. Версия OpenChamber остаётся `2.8.0`.
+Системный `openchamber.service` работает от `opencode`. Он запускает единственный managed OpenCode `2.6.4` от того же пользователя. Проекты, Chats, плагины и данные OpenCode остаются в профиле `opencode`. Дистрибутив хранит проверенные web-пакеты под `/var/lib/my-openchamber/runtime/releases/<package-sha256>` и атомарно переключает `current`. Версия OpenChamber остаётся `2.11.0`.
 
 Брокер хранит защищённый журнал отдельно. Веб-верификатор работает от `opencode-approval` и принимает HTTP через systemd Unix socket `/run/my-opencode-verifier/http.sock`. Для отдельного DNS-имени настройте HTTPS на доверенном reverse proxy. Сохраните исходный `Host`, обеспечьте процессу proxy доступ к сокету через группу `opencode-approval-proxy` и направьте это имя только на сокет верификатора. Если proxy работает в контейнере, передайте каталог сокета и его числовую группу. Группа недоступна `opencode`.
 
@@ -170,8 +170,8 @@ curl -fsS http://127.0.0.1:3000/health
 Ожидаемые версии:
 
 ```text
-OpenCode 2.3.2
-OpenChamber 2.8.0
+OpenCode 2.6.4
+OpenChamber 2.11.0
 ```
 
 ## Повторные обновления
