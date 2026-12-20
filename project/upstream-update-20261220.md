@@ -107,7 +107,7 @@ A означает переход на upstream, B частичное покры
 | Файлы, в пути которых есть test | 86, +3693/−290 | 87, +3666/−450 |
 | .github/workflows | 22, +760/−3468 | 22, +790/−3880 |
 
-Фильтр исходников для `git diff --shortstat BASE HEAD --` равен `'*.ts' '*.tsx' '*.mjs' '*.js' '*.cjs' '*.css' ':!packages/ui/src/lib/i18n/*' ':!packages/sdk/examples' ':!**/*test*'`. Это измерение изменений строк, не числа уникальных алгоритмов. Рост на 100 изменённых строк в этом срезе включает строгий выбор модели, approvals, наблюдение за Telegram и разделение привилегий. Без словарей UI по всему дереву вставок стало на 10 меньше, удалений на 477 больше. В my-opencode без этого плана 19 файлов, +84/−169, в том числе обновление lockfile. Новых прямых библиотек для оставшихся доработок не требуется.
+Фильтр исходников для `git diff --shortstat BASE HEAD --` равен `'*.ts' '*.tsx' '*.mjs' '*.js' '*.cjs' '*.css' ':!packages/ui/src/lib/i18n/*' ':!packages/sdk/examples' ':!**/*test*'`. Это измерение изменений строк, не числа уникальных алгоритмов. Рост на 100 изменённых строк в этом срезе включает строгий выбор модели, approvals, наблюдение за Telegram и разделение привилегий. Без словарей UI по всему дереву вставок стало на 10 меньше, удалений на 477 больше. В my-opencode без этого плана 19 файлов, +106/−173, в том числе обновление lockfile. Новых прямых библиотек для оставшихся доработок не требуется.
 
 - В upstream можно делегировать повторную передачу прочитанного тела proxy и получение каталога ответа страницы. Удалён proxy-request-body. Для Telegram остались isWaiting/listWaiting в render-page, используемые через isPageWaiting/listWaitingPages в control и notifier bridge. Фоновая доставка должна отписываться при shutdown. Отдельная подписка для штатного push не подтверждает доставку получателю Telegram.
 - В pipeline не копируется штатный движок Goal. Локальный guard отделяет команды и очередь от автоматического управления целью. Контракты RUN в config/opencode/skills/task-management включают подтверждение владельца и доказательства выполнения. У workflow upstream нет соответствующей проверки квитанции broker. План, review/fix, полномочия агентов и договорённости по git-worktree не менялись.
@@ -120,3 +120,34 @@ A означает переход на upstream, B частичное покры
 
 - 6d5f912 записал результаты UID и CI пары. В рабочей ветке OpenChamber RU 1d81fce8a исключил недостижимый hasClaudeConnection. Его вызывал только тест удалённого входа через плагин и требовал алиас claude-code (FAIL). Реальное распределение квот Claude Agent, Anthropic, Claude и изоляцию идентификаторов старого плагина и Copilot проверяет usageHeadline (PASS 23). Пользовательское поведение проверяется отдельно в usage.claude. Остальные потребители hasClaudeConnection отсутствуют.
 - 89c58c08509f0c7a620fbf38b9f960bb05660346 в OpenChamber RU устранил отличие нового native transcript от React. Тест toolRows.parity падал на стиле имени Explore. Теперь оба компонента читают header.title и header.titleColor из контроллера подагента, сохраняя приоритет ошибки и заголовка расширения. PASS 639 утверждений после изменения. useChatTimelineController дал FAIL в общем запуске и PASS 12/12 отдельно. PASS локальный check:changed с 8192 MiB для Node, включая удаление недостижимого кода. Проверку всего дерева на окончательном SHA см. в [pr checks](https://github.com/gest0r1/openchamber-ru/actions/runs/50651214232).
+- 44f10f9 записал срезы и результаты ревью. PASS отдельно WorkStatusTelemetrySection.test.tsx на 89c58c085 и aaf3baa81, 18/18 на каждом после сбоя в параллельном прогоне UI. В общем запуске изолирующий runner сообщил о переполнении журнала. Не считать его зелёным на основании выборочных повторов.
+- Дополнительный PASS 16/16 за 474 с на локально собранном web UI. Временная копия scripts/verify/run.mjs направляла stand.uiUrl на stand.apiUrl, чтобы открыть dist с того же веб-сервера. Остались штатные network namespace, guard, warm-up, сброс профиля, Chromium и все шаги сценариев. Ветки репозиториев и таймауты проверки при этом не менялись. Четыре composer.queue, один composer.agent, девять config.defaults для обычных сессий и Chats, два usage.claude. Установку шаблонов RU, отступы выделения и native title в этом архиве отдельно не подтверждает. Консоль зафиксировала ожидаемый отказ транспорта в send-fails и отдельный form.list Location not found при arrow-up, хотя сценарий завершился успешно.
+
+### Как повторять
+
+Использовать чистые checkout обоих PR, отдельные HOME, TMPDIR, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME и XDG_CACHE_HOME. Не подключать рабочую БД, токены Telegram, OAuth и внешние MCP. Временной Git identity достаточно для локальных репозиториев. Для проверок сборки и источника выполнить из родительского каталога:
+
+```sh
+(cd my-opencode/config/opencode && bun install --frozen-lockfile --ignore-scripts)
+(cd my-opencode && node scripts/check-opencode-pins.mjs --openchamber ../openchamber-ru)
+cd openchamber-ru
+bun install --frozen-lockfile
+bun run opencode:pins
+NODE_OPTIONS=--max-old-space-size=8192 bun run check:changed
+node scripts/check-agent-entrypoints.mjs
+node scripts/check-fork-release-policy.mjs
+bun run --cwd packages/web prepare:opencode-server
+bun run --cwd packages/electron prepare:opencode-server
+bun run --cwd packages/electron verify:opencode-server
+bun run --cwd packages/web build
+bun run --cwd packages/vscode build
+bun run --cwd packages/mobile build:assets
+bun run test
+bun run verify -- composer.queue composer.agent config.defaults usage.claude projects.worktrees agents.permissions
+```
+
+Команды выше перечисляют проверки по отдельности. Полный `bun run test` останавливается после первого неудачного пакета, поэтому остальные запускались отдельно. После появления парного пакета в GitHub повторить на тех же SHA `p1-installed-root-acceptance.yml`, `pipeline-contracts.yml`, `opencode-sdk-compat.yml` и installer contract. Верифицировать реальные UID, rollback/retry и неизменность существующих session ID по журналу отдельных заданий. После merge снова сравнить SHA перед установкой.
+
+### Контроль поставки
+
+- a7db89d усилил только tests/p1-real-systemd-migration.sh. В Bash при set -e результат команды после ! не прерывает скрипт. Воспроизведено через `bash -ec '! true; echo unchecked'`. Теперь сохранение старого процесса или службы, перенос недоверенного env и ошибка чтения при grep приводят к FAIL. Явно различаются отсутствие manifest, отсутствие принудительного останова и реальный rollback. PASS bash -n, семь синтетических проверок результатов 0/1 и ошибки чтения 2. Повторный запуск P1 обязателен. PASS контроль версий обеих рабочих веток. PASS первые четыре дополнительных проверки agents.permissions в Chromium на dist.
