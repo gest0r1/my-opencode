@@ -42,11 +42,15 @@ for (const [label, pinned] of [['OpenCode', version], ['OpenChamber', openchambe
 }
 const lock = parseConfig(read('config/opencode/bun.lock'));
 if (lock.workspaces[''].dependencies['@opencode/plugin'] !== version) throw Error('Plugin lock workspace differs from manifest');
-for (const name of ['plugin', 'client', 'protocol', 'schema']) {
+for (const name of ['ai', 'plugin', 'client', 'protocol', 'schema', 'util']) {
   if (lock.packages[`@opencode/${name}`]?.[0] !== `@opencode/${name}@${version}`) throw Error(`Locked @opencode/${name} differs from ${version}`);
 }
 if (process.argv[2] === '--openchamber') {
   if (!process.argv[3]) throw Error('--openchamber requires the other checkout path');
+  for (const file of ['package.json', 'packages/web/package.json', 'packages/electron/package.json']) {
+    const actual = JSON.parse(fs.readFileSync(path.resolve(process.argv[3], file), 'utf8')).version;
+    if (actual !== openchamber) throw Error(`OpenChamber ${file}: ${actual} differs from ${openchamber}`);
+  }
   execFileSync(process.execPath, [path.resolve(process.argv[3], 'scripts/check-opencode-pins.mjs'), '--expected', version], { stdio: 'inherit', timeout: 10000 });
 } else if (process.argv.length > 2) throw Error('Usage: node scripts/check-opencode-pins.mjs [--openchamber PATH]');
 console.log(`PASS: distribution OpenCode pins ${version}, OpenChamber ${openchamber}`);

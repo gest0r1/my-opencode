@@ -63,7 +63,7 @@ OPENCODE_HOME="$(getent passwd "$OPENCODE_USER" | cut -d: -f6)"
 OPENCODE_UID="$(id -u "$OPENCODE_USER")"
 OPENCODE_GID="$(id -g "$OPENCODE_USER")"
 run_oc_user() {
-  # Do not inherit runner/root XDG paths. OpenCode 2.3.2 may initialize its
+  # Do not inherit runner/root XDG paths. OpenCode 2.6.4 may initialize its
   # config even for --version and must never write to another user's HOME.
   sudo -H -u "$OPENCODE_USER" -g "#$OPENCODE_GID" env HOME="$OPENCODE_HOME" \
     XDG_CONFIG_HOME="$OPENCODE_HOME/.config" \
@@ -165,7 +165,7 @@ export XDG_CONFIG_HOME=/root/.config XDG_DATA_HOME=/root/.local/share XDG_STATE_
 export HOME=/root OPENCODE_BINARY=/usr/local/lib/my-opencode/opencode-unpriv-wrapper.sh
 export OPENCHAMBER_ROOT_ONLY=1 OPENCHAMBER_EXECUTION_USER=opencode OPENCHAMBER_ROOT_MODE=separated
 export OPENCODE_CONFIG_REF="$CONFIG_SHA" OPENCHAMBER_REF="$APP_SHA"
-export OPENCHAMBER_EXPECTED_VERSION="${OPENCHAMBER_EXPECTED_VERSION:-2.8.0}"
+export OPENCHAMBER_EXPECTED_VERSION="${OPENCHAMBER_EXPECTED_VERSION:-2.11.0}"
 export OPENCHAMBER_RUNTIME_ROOT="${OPENCHAMBER_RUNTIME_ROOT:-/root/.local/share/openchamber-v2}"
 export PATH="/root/.local/bin:/root/.bun/bin:/root/.opencode/bin:$PATH"
 EXPECTED_OPENCHAMBER_VERSION="$OPENCHAMBER_EXPECTED_VERSION"

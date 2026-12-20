@@ -114,8 +114,8 @@ oc_curl -fsS "http://127.0.0.1:4096/api/session/$old_id" >/dev/null
 kill -0 "$unrelated"
 after_ocweb="$(user_systemctl show -p MainPID --value opencode-web.service)"
 [[ "$before_ocweb" != "$after_ocweb" ]]
-oc_curl -fsS http://127.0.0.1:4096/api/info | python3 -c 'import json,sys; j=json.load(sys.stdin); assert j.get("data",j)["version"]=="2.3.2"'
-echo 'PASS: failed cutover restored old UI and data; managed child ended, unrelated process and OpenCode session preserved; live OpenCode updated to 2.3.2'
+oc_curl -fsS http://127.0.0.1:4096/api/info | python3 -c 'import json,sys; j=json.load(sys.stdin); assert j.get("data",j)["version"]=="2.6.4"'
+echo 'PASS: failed cutover restored old UI and data; managed child ended, unrelated process and OpenCode session preserved; live OpenCode updated to 2.6.4'
 
 # Retry with a valid port after the previous rollback. Source remains the
 # authority on conflicts; root-only history is merged additively.
