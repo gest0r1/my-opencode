@@ -13,7 +13,7 @@
 - OpenChamber RU: `2.11.0`
 - архитектура runtime: Linux x64
 
-Версии включены в `main`; связанные репозитории:
+Перед установкой проверьте версии и SHA обеих веток по [плану обновления](project/upstream-update-20261220.md). Для установки с `main` сначала дождитесь слияния обоих PR и проверенного пакета OpenChamber.
 
 - `gest0r1/my-opencode@main`
 - `gest0r1/openchamber-ru@main`
