@@ -103,14 +103,24 @@ sudo -n env GH_TOKEN="$GH_TOKEN" PATH="/usr/local/bin:/usr/bin:/bin" \
 first_rc=$?
 set -e
 [[ "$first_rc" != 0 ]] || { echo 'P1_ROLLBACK_NOT_TRIGGERED' >&2; exit 1; }
+if grep -Fq 'Verified exact-SHA OpenChamber web package manifest is unavailable' "$RUNNER_TEMP/p1-failed-cutover.log"; then
+  echo "P1_PACKAGE_UNAVAILABLE: cutover could not reach rollback test for $OC_SHA" >&2
+  exit 1
+fi
 user_systemctl is-active --quiet openchamber.service || {
   echo 'P1_OLD_UI_NOT_RESTORED' >&2; tail -n 80 "$RUNNER_TEMP/p1-failed-cutover.log"; exit 1;
 }
 test "$(sudo cat /root/.config/openchamber/profile-root-only.txt)" = historical-root-kept
 test "$(sudo cat /home/opencode/.config/openchamber/profile-source.txt)" = current-source-kept
 oc_curl -fsS "http://127.0.0.1:4096/api/session/$old_id" >/dev/null
-! sudo kill -0 "$legacy_child" 2>/dev/null
- grep -Fq 'Force stopping remaining processes in openchamber.service' "$RUNNER_TEMP/p1-failed-cutover.log"
+if sudo kill -0 "$legacy_child" 2>/dev/null; then
+  echo 'P1_LEGACY_CHILD_STILL_RUNNING' >&2
+  exit 1
+fi
+grep -Fq 'Force stopping remaining processes in openchamber.service' "$RUNNER_TEMP/p1-failed-cutover.log" || {
+  echo 'P1_FORCED_STOP_NOT_OBSERVED' >&2
+  exit 1
+}
 kill -0 "$unrelated"
 after_ocweb="$(user_systemctl show -p MainPID --value opencode-web.service)"
 [[ "$before_ocweb" != "$after_ocweb" ]]
@@ -127,12 +137,20 @@ sudo -n env GH_TOKEN="$GH_TOKEN" PATH="/usr/local/bin:/usr/bin:/bin" \
   bash scripts/install-openchamber-root.sh
 sudo systemctl is-active --quiet openchamber.service
 sudo systemctl is-active --quiet opencode-owner-approval.service
-! user_systemctl is-active --quiet openchamber.service
+if user_systemctl is-active --quiet openchamber.service; then
+  echo 'P1_LEGACY_UI_STILL_ACTIVE' >&2
+  exit 1
+fi
 test "$(sudo cat /root/.config/openchamber/profile-source.txt)" = current-source-kept
 test "$(sudo cat /root/.config/openchamber/profile-root-only.txt)" = historical-root-kept
 test "$(sudo cat /home/opencode/.config/openchamber/profile-source.txt)" = current-source-kept
 test "$(sudo stat -c %a /root/.config/openchamber/startup.env)" = 600
-! sudo grep -Eq 'LD_PRELOAD|NODE_OPTIONS|former-agent-readable' /root/.config/openchamber/startup.env
+if sudo grep -Eq 'LD_PRELOAD|NODE_OPTIONS|former-agent-readable' /root/.config/openchamber/startup.env; then
+  echo 'P1_UNTRUSTED_ENV_RETAINED' >&2
+  exit 1
+else
+  test "$?" = 1
+fi
 sudo grep -Fq 'LD_PRELOAD=/home/opencode/agent.so' /root/.config/openchamber/startup.env.pre-p1
 oc_curl -fsS "http://127.0.0.1:4096/api/session/$old_id" >/dev/null
 curl -fsS http://127.0.0.1:3000/ >/dev/null
