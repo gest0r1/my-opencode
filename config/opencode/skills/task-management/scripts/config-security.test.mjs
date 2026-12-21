@@ -140,23 +140,9 @@ test('unified env template contains placeholders only for runtime credentials', 
 });
 
 
-test('installer purges retired managed MCP artifacts and env secrets', () => {
+test('installer never purges local skills or credentials, obsolete template stays out of source', () => {
   const installer = readFileSync(join(root, 'scripts/install-opencode-generation.sh'), 'utf8');
-
-  assert.match(
-    installer,
-    /rm -f -- "\$STAGE_CONFIG\/env\.example"/,
-    'installer must remove the legacy secret-bearing env template from existing installs',
-  );
-  assert.match(
-    installer,
-    /rm -rf -- "\$STAGE_CONFIG\/skills\/bitrix24"/,
-    'installer must remove the retired Bitrix24 skill from existing installs',
-  );
-  assert.match(
-    installer,
-    /YONOTE_API_KEY\|YANDEX_METRIKA_TOKEN/,
-    'installer must strip retired MCP secrets from the shared runtime env',
-  );
+  assert.equal(existsSync(join(root, 'config/opencode/env.example')), false);
+  assert.doesNotMatch(installer, /rm .*\/(?:skills|bitrix24|telegram-send)\//);
+  assert.doesNotMatch(installer, /YONOTE_API_KEY|YANDEX_METRIKA_TOKEN|opencode\.env\.clean/);
 });
-

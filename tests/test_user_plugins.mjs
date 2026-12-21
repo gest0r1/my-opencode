@@ -3,62 +3,89 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mergePlugins, preservePlugins, parseConfig } from '../scripts/merge-user-plugins.mjs';
-test('repo priority, options, versions, v1 tuples and exclusions', () => {
-  assert.deepEqual(mergePlugins({ plugins: ['managed@2'] }, { plugin: [['user', { x: 1 }]], plugins: ['managed@1', 'retired@1'] }, { excluded: ['retired'] }), [{ package: 'user', options: { x: 1 } }, 'managed@2']);
+import { mergeConfig, parseConfig } from '../scripts/merge-user-plugins.mjs';
+import { preserve, previousRevision } from '../scripts/preserve-local-config.mjs';
+const merge = (old, user, incoming) => mergeConfig(old, user, incoming, key => { throw Error('Conflict ' + key); });
+
+test('V1 tuples, versions, options, existing excluded names and removed distribution plugins survive', () => {
+  const old = {plugins:['managed@1', 'retired@1']};
+  const user = {plugin:[['user', { x: 1 }]], plugins:[...old.plugins, './plugins/opencode-web-reboot']};
+  const next = {plugins:['managed@2']};
+  const output = merge(old, user, next);
+  assert.deepEqual(output.plugins, [{package:'user', options:{x:1}}, 'managed@2', 'retired@1', './plugins/opencode-web-reboot']);
+  assert.deepEqual(merge(next, output, next), output);
+  assert.deepEqual(merge(old, {plugins:[]}, old).plugins, []);
+  assert.throws(() => merge(old, {plugins:['managed@3']}, next), /plugins/);
+  assert.throws(() => merge(old, {plugins:['managed@3','managed@4']}, next), /Duplicate/);
 });
+
 test('JSONC keeps URLs and quoted comment text', () => {
   assert.deepEqual(parseConfig('{ // comment\n "plugins": ["https://host/plugin", "/*literal*/",],}'), { plugins: ['https://host/plugin', '/*literal*/'] });
 });
-test('fresh install, repeated update and local plugins remain available', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugins-')); const active = path.join(root, 'active'), staged = path.join(root, 'staged');
-  try {
-    fs.mkdirSync(staged); fs.writeFileSync(path.join(staged, 'opencode.json'), '{"plugins":[]}');
-    preservePlugins(active, staged, path.join(root, 'absent')); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(staged, 'opencode.json'))).plugins, []);
-    fs.mkdirSync(active); fs.mkdirSync(path.join(active, 'plugins')); fs.writeFileSync(path.join(active, 'plugins/user.ts'), 'user');
-    fs.writeFileSync(path.join(active, 'opencode.jsonc'), '{"plugins":[{"package":"user-plugin","options":{"x":1}}]}');
-    preservePlugins(active, staged, path.join(root, 'absent')); preservePlugins(active, staged, path.join(root, 'absent'));
-    assert.equal(JSON.parse(fs.readFileSync(path.join(staged, 'opencode.json'))).plugins.length, 1);
-    assert.equal(fs.readFileSync(path.join(staged, 'plugins/user.ts'), 'utf8'), 'user');
-    const before = fs.readFileSync(path.join(staged, 'opencode.json'), 'utf8');
-    fs.writeFileSync(path.join(active, 'opencode.json'), '{broken');
-    assert.throws(() => preservePlugins(active, staged, path.join(root, 'absent')));
-    assert.equal(fs.readFileSync(path.join(staged, 'opencode.json'), 'utf8'), before);
-  } finally { fs.rmSync(root, { recursive: true }); }
+
+test('global model selection and deliberate unpinning survive default updates', () => {
+  const old = {model:'repo/default'}, next = {model:'repo/new'};
+  for (const model of ['my/provider#high', {providerID:'custom',model:'user'}, old.model]) {
+    assert.deepEqual(merge(old, {model}, next).model, model);
+  }
+  assert.equal(Object.hasOwn(merge(old, {}, next), 'model'), false);
+  assert.deepEqual(merge(undefined, undefined, next), next);
+  assert.throws(() => merge(old, {model:3}, next), /model/);
 });
 
-
-test('retired reboot helper is excluded while independent user plugins survive', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retired-plugin-'));
-  const active = path.join(root, 'active'), staged = path.join(root, 'staged');
-  try {
-    fs.mkdirSync(path.join(active, 'plugins/opencode-web-reboot'), { recursive: true });
-    fs.writeFileSync(path.join(active, 'plugins/opencode-web-reboot/index.js'), 'retired');
-    fs.writeFileSync(path.join(active, 'plugins/user.ts'), 'user');
-    fs.writeFileSync(path.join(active, 'opencode.json'), JSON.stringify({ plugins: ['./plugins/opencode-web-reboot', 'user-plugin'] }));
-    fs.mkdirSync(staged); fs.writeFileSync(path.join(staged, 'opencode.json'), '{"plugins":[]}');
-    preservePlugins(active, staged, new URL('../config/opencode/plugin-policy.json', import.meta.url));
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(staged, 'opencode.json'))).plugins, ['user-plugin']);
-    assert.equal(fs.existsSync(path.join(staged, 'plugins/opencode-web-reboot')), false);
-    assert.equal(fs.readFileSync(path.join(staged, 'plugins/user.ts'), 'utf8'), 'user');
-  } finally { fs.rmSync(root, { recursive: true }); }
+test('merge unrelated keys, preserve removals, never transfer local headers to changed destinations', () => {
+  const old = {mcp:{servers:{one:{url:'old'}, two:{disabled:false}}}, compaction:{buffer:2}, permissions:['deny']};
+  const user = structuredClone(old);
+  user.mcp.servers.one.headers = {Authorization:'private'};
+  delete user.mcp.servers.two;
+  user.compaction.auto = false;
+  const next = structuredClone(old);
+  next.compaction.buffer = 3;
+  next.mcp.servers.extra = {disabled:true};
+  const c = merge(old, user, next);
+  assert.deepEqual(c.compaction, {auto:false, buffer:3});
+  assert.deepEqual(c.mcp.servers, {...user.mcp.servers, extra:{disabled:true}});
+  assert.deepEqual(merge(old, old, {mcp:{servers:{}}}).mcp, old.mcp);
+  next.mcp.servers.one.url = 'different';
+  assert.throws(() => merge(old, user, next), /mcp/);
+  assert.throws(() => merge(old, {...old,permissions:[]}, {...old,permissions:['allow']}), /permissions/);
 });
 
-test('preserve global model across staging, config updates and deliberate unpinning', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'model-pref-'));
-  const active = path.join(root, 'active'), staged = path.join(root, 'staged');
-  try {
-    fs.mkdirSync(active); fs.mkdirSync(staged);
-    const repoFile = path.join(staged, 'opencode.json');
-    fs.writeFileSync(repoFile, '{"model":"repo/default","plugins":[]}');
-    fs.writeFileSync(path.join(active, 'opencode.json'), '{"model":"my/provider#high","plugins":[]}');
-    preservePlugins(active, staged, new URL('../config/opencode/plugin-policy.json', import.meta.url));
-    assert.equal(parseConfig(fs.readFileSync(repoFile,'utf8')).model, 'my/provider#high');
-    preservePlugins(active, staged, new URL('../config/opencode/plugin-policy.json', import.meta.url));
-    assert.equal(parseConfig(fs.readFileSync(repoFile,'utf8')).model, 'my/provider#high');
-    fs.writeFileSync(path.join(active, 'opencode.json'), '{"plugins":[]}');
-    fs.writeFileSync(repoFile, '{"model":"repo/new","plugins":[]}');
-    preservePlugins(active, staged, new URL('../config/opencode/plugin-policy.json', import.meta.url));
-    assert.equal(Object.hasOwn(parseConfig(fs.readFileSync(repoFile,'utf8')), 'model'), false);
-  } finally { fs.rmSync(root, {recursive:true}); }
+test('tree merge uses pristine bytes, keeps preferences and private modes, refuses conflicts and links', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preserve-'));
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const [base,user,next,skills,output] = ['base','user','next','skills','output'].map(p=>path.join(root,p));
+  const write = (dir, file, value) => {
+    fs.mkdirSync(path.dirname(path.join(dir,file)),{recursive:true});
+    fs.writeFileSync(path.join(dir,file),value);
+  };
+  const read = file => fs.readFileSync(path.join(next,file),'utf8');
+  const run = () => preserve(user,next,skills,output,base);
+  const agent = '---\nname: Dev\nmodel: default\n---\nold';
+  for (const dir of [base,user,next]) {
+    write(dir,'opencode.json','{}');
+    write(dir,'tools/managed.ts','old');
+    write(dir,'agents/Dev.md',agent);
+  }
+  write(base,'plugins/previous.js','old');
+  write(user,'plugins/previous.js','old');
+  write(user,'agents/Dev.md',agent.replace('default','custom'));
+  write(next,'agents/Dev.md',agent.replace('old','new'));
+  write(next,'tools/managed.ts','new');
+  write(user,'secrets/token','private');
+  fs.chmodSync(path.join(user,'secrets/token'),0o600);
+  run();
+  assert.equal(read('agents/Dev.md'),agent.replace('default','custom').replace('old','new'));
+  assert.equal(read('tools/managed.ts'),'new');
+  assert.equal(read('plugins/previous.js'),'old');
+  assert.equal(fs.statSync(path.join(next,'secrets/token')).mode & 0o777, 0o600);
+  write(user,'tools/managed.ts','local');
+  assert.throws(run,/conflicts/);
+  write(user,'opencode.json','{bad');
+  assert.throws(run);
+  assert.equal(fs.readFileSync(path.join(user,'tools/managed.ts'),'utf8'),'local');
+  fs.symlinkSync('/missing',path.join(user,'plugins/link'));
+  assert.throws(run,/Unsupported/);
+  write(user,'.runtime-source.json','{"source_revision":"other"}');
+  assert.throws(()=>previousRevision(user,'our/repo'),/Unknown/);
 });

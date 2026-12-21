@@ -6,6 +6,7 @@
 //   apply TARGET IN            restore those preferences into newly staged managed files
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -21,7 +22,7 @@ function replaceScalar(text, key, line) {
   if (!match) return text;
   const lines = match[1].split(/\r?\n/).filter((item) => !item.startsWith(key + ':'));
   if (line !== null) lines.push(line);
-  return text.replace(match[0], '---\n' + lines.join('\n') + '\n---');
+  return text.replace(match[0], () => '---\n' + lines.join('\n') + '\n---');
 }
 
 
@@ -43,6 +44,18 @@ function identity(file, text) {
   return (field(text, 'name') || path.basename(file, '.md')).toLowerCase();
 }
 
+// Fold only UI preferences out of the three-way file comparison. Treat any
+// other local edit (including permissions) as a change to the whole agent.
+export function withPreferences(text, local) {
+  for (const key of [...MODEL_KEYS, 'color']) {
+    const line = scalarLine(local, key);
+    if (key === 'color' && !HEX.test(field(local, key))) continue;
+    if (line !== scalarLine(text, key)) text = replaceScalar(text, key, line);
+  }
+  return text;
+}
+
+function main() {
 const [command, ...args] = process.argv.slice(2);
 if (command === 'collect') {
   const [source, target, out] = args;
@@ -88,3 +101,6 @@ if (command === 'collect') {
 } else {
   throw new Error('usage: preserve-agent-colors.mjs collect|apply ...');
 }
+
+}
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

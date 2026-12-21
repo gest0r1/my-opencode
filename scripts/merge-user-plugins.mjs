@@ -1,6 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual as same } from 'node:util';
 
 // Preserve strings while stripping JSONC comments and trailing commas.
 export function parseConfig(text) {
@@ -35,51 +33,75 @@ function normalize(entry) {
 }
 function spec(entry) { return typeof entry === 'string' ? entry : entry.package; }
 function identity(entry) { return spec(entry).replace(/(@[^/@]+)$/, ''); }
-export function mergePlugins(repo, user, policy = { excluded: [] }) {
-  const result = new Map();
-  for (const config of [user, repo]) {
-    for (const key of ['plugin', 'plugins']) {
-      if (config[key] !== undefined && !Array.isArray(config[key])) throw Error(`${key} must be an array`);
-      for (const entry of config[key] ?? []) {
-        const normalized = normalize(entry), id = identity(normalized);
-        if (!(policy.excluded ?? []).includes(id) && !(policy.excluded ?? []).includes(spec(normalized))) {
-          const previous = result.get(id);
-          result.set(id, normalized);
-        }
-      }
+
+function pluginMap(config) {
+  const entries = new Map();
+  for (const key of ['plugin', 'plugins']) {
+    if (config[key] !== undefined && !Array.isArray(config[key])) throw Error('Invalid plugin list');
+    for (const value of config[key] ?? []) {
+      const entry = normalize(value);
+      const id = identity(entry);
+      if (entries.has(id) && !same(entries.get(id), entry)) throw Error('Duplicate plugin conflict');
+      entries.set(id, entry);
     }
   }
-  return [...result.values()];
+  return entries;
 }
-export function preservePlugins(active, staged, policyFile) {
-  const repoFile = path.join(staged, 'opencode.json');
-  const repo = parseConfig(fs.readFileSync(repoFile, 'utf8'));
-  const policy = fs.existsSync(policyFile) ? JSON.parse(fs.readFileSync(policyFile, 'utf8')) : { excluded: [] };
-  let user = {}, hasActive = false, userModel;
-  // Existing global model (or its deliberate absence) wins over distribution defaults.
-  // Both files may contribute; invalid input aborts before active config changes.
-  for (const name of ['opencode.json', 'opencode.jsonc']) {
-    const file = path.join(active, name);
-    if (!fs.existsSync(file)) continue;
-    const existing = parseConfig(fs.readFileSync(file, 'utf8'));
-    hasActive = true;
-    if (Object.hasOwn(existing, 'model')) userModel = existing.model;
-    user.plugins = mergePlugins(existing, user, policy);
+
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const own = (value, key) => value && Object.hasOwn(value, key) ? value[key] : undefined;
+
+// A server/provider is one trust boundary. Never combine one side's credentials
+// with the other side's URL. Arrays (including permission order) are atomic.
+function choose(base, user, next, keys) {
+  const [section, group] = keys;
+  if (same(user, next) || same(base, next)) return user;
+  if (next === undefined && (section === 'mcp' || section === 'plugins')) return user;
+  const container = section === 'mcp' && (keys.length === 1 || (keys.length === 2 && group === 'servers'));
+  if (!container && same(user, base)) return next;
+  if (object(user) && object(next) && (base === undefined || object(base))) {
+    if ((section === 'mcp' && !container) || (section === 'providers' && keys.length >= 2)) {
+      throw Error('Endpoint conflict');
+    }
+    const result = [];
+    for (const key of new Set([...Object.keys(user), ...Object.keys(next)])) {
+      const merged = choose(own(base, key), own(user, key), own(next, key), [...keys, key]);
+      if (merged !== undefined) result.push([key, merged]);
+    }
+    return Object.fromEntries(result);
   }
-  if (hasActive) {
-    if (userModel === undefined || userModel === null) delete repo.model;
-    else if (typeof userModel === 'string' && userModel.trim()) repo.model = userModel;
-    else if (userModel && typeof userModel === 'object' && !Array.isArray(userModel) &&
-      typeof userModel.providerID === 'string' && typeof userModel.model === 'string') repo.model = userModel;
-    else throw Error('Invalid existing model preference');
-  }
-  repo.plugins = mergePlugins(repo, user, policy); delete repo.plugin;
-  const oldPlugins = path.join(active, 'plugins'), newPlugins = path.join(staged, 'plugins');
-  if (fs.existsSync(oldPlugins)) for (const name of fs.readdirSync(oldPlugins)) {
-    if ((policy.excluded_local ?? []).includes(name) || fs.existsSync(path.join(newPlugins, name))) continue;
-    fs.mkdirSync(newPlugins, { recursive: true });
-    fs.cpSync(path.join(oldPlugins, name), path.join(newPlugins, name), { recursive: true, dereference: false });
-  }
-  fs.writeFileSync(repoFile, JSON.stringify(repo, null, 2) + '\n');
+  if (same(user, base)) return next;
+  throw Error('Setting conflict');
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) preservePlugins(...process.argv.slice(2));
+
+export function mergeConfig(base, user, next, conflict) {
+  if (!user) return next;
+  const result = new Map();
+  const old = base ?? {};
+  for (const key of new Set([...Object.keys(user), ...Object.keys(next)])) {
+    if (key === 'plugin' || key === 'plugins') continue;
+    try {
+      // An absent global model means inherit, even if the package adds a pin.
+      const value = key === 'model' ? user.model
+        : choose(own(old, key), own(user, key), own(next, key), [key]);
+      if (key === 'model') {
+        if (value == null) continue;
+        if (!(typeof value === 'string' && value.trim()) &&
+            !(object(value) && typeof value.providerID === 'string' && typeof value.model === 'string')) {
+          throw Error('Invalid model');
+        }
+      }
+      if (value !== undefined) result.set(key, value);
+    } catch { conflict(key); }
+  }
+  const [previous, local, incoming] = [old, user, next].map(pluginMap);
+  const plugins = [];
+  for (const id of new Set([...local.keys(), ...incoming.keys()])) {
+    try {
+      const entry = choose(previous.get(id), local.get(id), incoming.get(id), ['plugins']);
+      if (entry !== undefined) plugins.push(entry);
+    } catch { conflict('plugins'); }
+  }
+  result.set('plugins', plugins);
+  return Object.fromEntries(result);
+}
