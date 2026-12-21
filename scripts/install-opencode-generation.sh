@@ -356,6 +356,9 @@ rollback_transaction() {
 }
 
 check_inputs
+if [[ "$PHASE" == activate && -f "$STATE_ROOT/openchamber-cutover-$CUTOVER/guarded" ]]; then
+  touch "$STATE_ROOT/openchamber-cutover-$CUTOVER/swapping"
+fi
 if [[ -e "$CONFIG_HOME" ]]; then
   mv "$CONFIG_HOME" "$CONFIG_BACKUP"
   had_config=1
@@ -391,7 +394,7 @@ rm -rf -- "$CONFIG_BACKUP" "$SKILLS_BACKUP"
 
 # ---- Persistent env --------------------------------------------------------
 
-if [[ ! -f "$ENV_FILE" ]]; then
+if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   ENV_NEW="$(mktemp "$CONFIG_PARENT/.opencode.env.XXXXXXXX")"
   cp "$SRC/config/opencode.env.example" "$ENV_NEW"
   echo "Создан $ENV_FILE — добавь необходимые MCP/интеграционные секреты."

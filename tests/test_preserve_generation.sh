@@ -21,6 +21,7 @@ case "$*" in
 esac
 GH
 printf '#!/bin/sh\necho 2.6.4\n' > "$HOME/.opencode/bin/opencode"
+if [[ -n "${TEST_OPENCODE_BINARY:-}" ]]; then cp "$TEST_OPENCODE_BINARY" "$HOME/.opencode/bin/opencode"; fi
 chmod +x "$tmp/bin/gh" "$HOME/.opencode/bin/opencode"
 generation() { bash scripts/install-opencode-generation.sh >> "$tmp/log" 2>&1; }
 trap 'tail -40 "$tmp/log"' ERR
@@ -57,9 +58,22 @@ fs.writeFileSync(file, JSON.stringify(c));
 NODE
 sha256sum "$config"/{secrets/bitrix24-mcp.token,skills/bitrix24/SKILL.md,plugins/opencode-web-reboot/index.js,commands/Personal.md,tools/user.ts,agents/User.md,opencode.jsonc} \
     "$skills/telegram-send/SKILL.md" "$HOME/.config/opencode.env" "$profile"/{extensions.json,settings.json,extensions/server-browser/config.json,secrets/external.token} > "$tmp/expected"
+# Exercise the exact runtime-user backup/restore code without a system service.
+source scripts/bootstrap-runtime-tools.sh
+configure_server_browser
+source <(sed -n '/^opencode_generation() {$/,/^}$/p' scripts/install-openchamber-unified.sh)
+user_run() { "$@"; }
 export OPENCODE_UNIFIED_CUTOVER=12345678123456781234567812345678
+transaction="$OPENCODE_UNIFIED_CUTOVER"
+backup="$HOME/.local/state/my-opencode/openchamber-cutover-$transaction"
+export XDG_STATE_HOME="$HOME/.local/state"
 for run in 1 2; do
   OPENCODE_UNIFIED_PHASE=prepare generation
+  if [[ "$run" == 1 ]]; then
+    opencode_generation snapshot
+    cmp "$backup/.config/openchamber/extensions.json" "$profile/extensions.json"
+    [[ $(stat -c %a "$backup") == 700 ]]
+  fi
   OPENCODE_UNIFIED_PHASE=activate generation
   sha256sum --check "$tmp/expected"
   [[ $(stat -c %a "$config/secrets/bitrix24-mcp.token") == 600 ]]
@@ -72,11 +86,27 @@ assert.deepEqual(c.plugins, ['./plugins/opencode-web-reboot']);
 assert.ok(c.providers.private);
 NODE
 done
+[[ -f "$backup/swapping" ]]
+echo damaged > "$config/secrets/bitrix24-mcp.token"
+echo damaged > "$skills/telegram-send/SKILL.md"
+opencode_generation restore
+sha256sum --check "$tmp/expected"
+# Standalone path retains a private complete snapshot and upgrades restored state.
+generation
+snapshots=("$XDG_STATE_HOME"/my-opencode/opencode-backup.*/complete)
+[[ -f "${snapshots[0]}" ]]
+cmp "$config/secrets/bitrix24-mcp.token" "${snapshots[0]%/*}/.config/opencode/secrets/bitrix24-mcp.token"
+export OPENCODE_UNIFIED_CUTOVER=22345678123456781234567812345678
+transaction="$OPENCODE_UNIFIED_CUTOVER"
 OPENCODE_UNIFIED_PHASE=prepare generation
+opencode_generation snapshot
 echo 'latest' > "$config/commands/Personal.md"
 if OPENCODE_UNIFIED_PHASE=activate generation; then exit 1; fi
+opencode_generation restore
 grep -qx latest "$config/commands/Personal.md"
+grep -qF '[KEEP] MCP bitrix24 global' "$tmp/log"
+grep -qF '[KEEP] OpenChamber extensions registered=1' "$tmp/log"
 grep -q 'DISTRIBUTION REPORT' "$tmp/log"
 grep -q 'CONFLICT' "$tmp/log"
 if grep -Eq 'TEST_SECRET_VALUE|private.invalid' "$tmp/log"; then exit 1; fi
-echo 'PASS: fresh install, two activations, private files, MCP, plugins, profile, concurrent edit and redaction'
+echo 'PASS: fresh install, two activations, private files, MCP, plugins, profile, rollback, concurrent edit and redaction'

@@ -129,20 +129,34 @@ ensure_runtime_toolchain() {
 configure_server_browser() {
   local config="$HOME/.config/openchamber/extensions/server-browser/config.json"
   [[ -f "$config" ]] || return 0
-  local chrome=''
-  for candidate in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chromium; do
-    if [[ -x "$candidate" ]] && [[ "$(readlink -f "$candidate")" != /snap/* ]]; then chrome="$candidate"; break; fi
-  done
-  [[ -n "$chrome" ]] || { echo 'SERVER_BROWSER_NATIVE_CHROME_REQUIRED: install native Chrome; sandbox stays enabled' >&2; return 1; }
-  node - "$config" "$chrome" <<'NODE'
+  node - "$config" <<'NODE'
 const fs = require('node:fs');
-const [file, chrome] = process.argv.slice(2);
-const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-if (data.chromePath === chrome) process.exit(0);
-fs.copyFileSync(file, `${file}.backup-${Date.now()}`);
-data.chromePath = chrome;
-const tmp = `${file}.tmp`;
-fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', {mode: 0o600});
-fs.renameSync(tmp, file);
+const file = process.argv[2];
+try {
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!data || Array.isArray(data) || typeof data !== 'object') throw Error();
+  if (Object.hasOwn(data, 'chromePath')) {
+    console.log('[KEEP] server-browser chromePath');
+    process.exit(0);
+  }
+  const chrome = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(candidate => {
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return !fs.realpathSync(candidate).startsWith('/snap/');
+    } catch { return false; }
+  });
+  if (!chrome) {
+    console.error('SERVER_BROWSER_NATIVE_CHROME_REQUIRED: install native Chrome; sandbox stays enabled');
+    process.exit(1);
+  }
+  if (!fs.lstatSync(file).isFile()) throw Error();
+  fs.copyFileSync(file, file + '.backup-' + Date.now(), fs.constants.COPYFILE_EXCL);
+  const tmp = file + '.tmp-' + process.pid;
+  fs.writeFileSync(tmp, JSON.stringify({...data, chromePath: chrome}, null, 2) + '\n', {mode: 0o600, flag:'wx'});
+  fs.renameSync(tmp, file);
+} catch {
+  console.error('[CONFLICT] server-browser configuration could not be prepared');
+  process.exitCode = 1;
+}
 NODE
 }

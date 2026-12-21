@@ -111,13 +111,23 @@ paths=(.config/opencode .config/opencode.env .config/systemd/user/opencode-web.s
 case "$2" in
   snapshot)
     mkdir -p -- "$backup"
+    # Retain the complete profile for recovery. Never overlay a running
+    # profile on rollback: the first import has its own atomic exchange.
+    if [[ -d .config/openchamber ]]; then cp -a --parents -- .config/openchamber "$backup"; fi
+    touch "$backup/guarded"
     for path in "${paths[@]}"; do
       if [[ -e "$path" || -L "$path" ]]; then cp -a --parents -- "$path" "$backup"; fi
     done
     touch "$backup/complete"
+    echo "Backup: $backup"
     ;;
   restore)
     [[ -f "$backup/complete" ]] || exit 0
+    # Do not revert edits that made the candidate stale before the swap.
+    # Older pending transactions have no guarded marker.
+    if [[ -f "$backup/guarded" && ! -f "$backup/swapping" ]]; then
+      paths=(.opencode/bin/opencode)
+    fi
     for path in "${paths[@]}"; do
       if [[ -e "$path" || -L "$path" ]]; then
         local_copy="$backup/failed/$path"
@@ -275,6 +285,7 @@ install -d -m 755 -o root -g root "$LIB"
 node_path="$(readlink -f "$(command -v node)")"
 trusted_root_exec "$node_path"
 transaction="$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
+echo "OpenChamber RU $EXPECTED_OPENCHAMBER_VERSION app=$APP_SHA"
 OPENCODE_MANAGED_BY_OPENCHAMBER=1 OPENCODE_UNIFIED_PHASE=prepare OPENCODE_UNIFIED_CUTOVER="$transaction" \
   OPENCODE_INSTALL_VERSION="$EXPECTED_OPENCODE_VERSION" MY_OPENCODE_REF="$CONFIG_SHA" bash "$work/install-opencode.sh" "$@"
 saved="$STATE/install/$transaction"
@@ -307,13 +318,25 @@ for part in "${component_files[@]}"; do
   install -m 755 -o root -g root "$work/$part" "$LIB/$part"
 done
 profile=/root/.config/openchamber
-opencode_generation snapshot
 stop_unit openchamber.service user_systemd
 stop_unit opencode-web.service user_systemd
 stop_unit openchamber.service systemctl
 stop_unit opencode-owner-verifier.service systemctl
 stop_unit opencode-owner-verifier.socket systemctl
 stop_unit opencode-owner-approval.service systemctl
+opencode_generation snapshot
+if [[ ! -f "$state_active" ]]; then
+  if [[ -d "$profile" && ! -L "$profile" ]]; then
+    tar --one-file-system -C "$profile" --exclude=./startup.env.pre-p1 --exclude=./.p1-root-ui-rekeyed -cf - . |
+      user_run python3 "$LIB/migrate-openchamber-profile.py" prepare "$transaction" > "$saved/profile-report.json"
+    python3 - "$saved/profile-report.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as report:
+    if json.load(report)['conflicts']:
+        sys.exit('[CONFLICT] OpenChamber profiles differ. Review the private profile report before retrying.')
+PYTHON
+  fi
+fi
 touch "$saved/opencode-generation-mutating"
 user_run env PATH="$runtime_home/.local/bin:$runtime_home/.opencode/bin:$runtime_home/.bun/bin:${node_path%/*}:/usr/local/bin:/usr/bin:/bin" \
   OPENCODE_UNIFIED_PHASE=activate OPENCODE_UNIFIED_CUTOVER="$transaction" OPENCODE_RESOLVED_CONFIG_SHA="$CONFIG_SHA" \
@@ -321,14 +344,10 @@ user_run env PATH="$runtime_home/.local/bin:$runtime_home/.opencode/bin:$runtime
   bash "$LIB/install-opencode-generation.sh"
 installed="$(user_run "$runtime_home/.opencode/bin/opencode" --version | sed -E 's/^opencode[[:space:]]+v?//')"
 [[ "$installed" == "$EXPECTED_OPENCODE_VERSION" ]]
-if [[ ! -f "$state_active" ]]; then
-  if [[ -d "$profile" && ! -L "$profile" ]]; then
-    tar --one-file-system -C "$profile" --exclude=./startup.env.pre-p1 --exclude=./.p1-root-ui-rekeyed -cf - . |
-      user_run python3 "$LIB/migrate-openchamber-profile.py" prepare "$transaction" > "$saved/profile-report.json"
+if [[ -f "$saved/profile-report.json" ]]; then
     touch "$saved/profile-mutating"
     user_run python3 "$LIB/migrate-openchamber-profile.py" activate "$transaction"
     user_run bash -c 'source "$1"; configure_server_browser' bash "$LIB/bootstrap-runtime-tools.sh"
-  fi
 fi
 if [[ -n "$old_current" ]]; then printf '%s\n' "$old_current" > "$saved/previous-release"; fi
 ln -s "$node_path" "$work/verified-node"
