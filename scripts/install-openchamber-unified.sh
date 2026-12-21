@@ -285,7 +285,6 @@ install -d -m 755 -o root -g root "$LIB"
 node_path="$(readlink -f "$(command -v node)")"
 trusted_root_exec "$node_path"
 transaction="$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
-echo "OpenChamber RU $EXPECTED_OPENCHAMBER_VERSION app=$APP_SHA"
 OPENCODE_MANAGED_BY_OPENCHAMBER=1 OPENCODE_UNIFIED_PHASE=prepare OPENCODE_UNIFIED_CUTOVER="$transaction" \
   OPENCODE_INSTALL_VERSION="$EXPECTED_OPENCODE_VERSION" MY_OPENCODE_REF="$CONFIG_SHA" bash "$work/install-opencode.sh" "$@"
 saved="$STATE/install/$transaction"

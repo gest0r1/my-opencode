@@ -86,6 +86,7 @@ function mergeTree(active, staged, base, skills, log) {
     const source = path.join(active, name);
     const entries = [old, current, next].filter(Boolean);
     if (entries.some(item => item.hash === 'dir')) {
+      if (!skills && ['agent','command','tool'].includes(name)) { log.conflict('opencode.json'); continue; }
       if (entries.some(item => item.hash !== 'dir')) { log.conflict(group); continue; }
       if (current) {
         fs.mkdirSync(target, { recursive: true, mode: 0o700 });
@@ -100,7 +101,15 @@ function mergeTree(active, staged, base, skills, log) {
       } else if (next) log.note('ADD', group);
       continue;
     }
-    if (!skills && ['agent','command','tool'].includes(group)) { log.conflict(group); continue; }
+    if (!skills && (['agent', 'command', 'tool'].includes(group) ||
+        (group === 'agents' && path.dirname(name) !== 'agents' && incoming.has('agents/' + path.basename(name))))) {
+      log.conflict('agents');
+      continue;
+    }
+    if (group === 'secrets' && next && next.hash !== current.hash) {
+      log.conflict(group);
+      continue;
+    }
     if (!next) {
       // A component disappearing from the package is never an uninstall order.
       if (old?.hash === current.hash && !['plugins','skills','tools','commands','secrets'].includes(group)) {
@@ -145,6 +154,8 @@ function inspectProfile(dir, log) {
   const file = path.join(dir, 'extensions.json');
   if (stat(file)?.isFile()) {
     const store = JSON.parse(read(file));
+    console.log('[INVENTORY] OpenChamber granted=' + Object.keys(store?.capabilityGrants ?? {}).length +
+      ' disabled=' + Object.keys(store?.disabledGuests ?? {}).length);
     console.log('[KEEP] OpenChamber extensions registered=' + (Array.isArray(store?.paths) ? store.paths.length : 'unknown'));
   }
 }
@@ -161,6 +172,7 @@ export function preserve(active, staged, skills, stagedSkills, base, oldSkills) 
   const overlay = load(active, 'opencode.jsonc'); // OpenCode loads this file separately, after JSON.
   if (!user && old) log.conflict(configFile);
   const merged = mergeConfig(old, user, next, log.conflict);
+  if (!user && overlay) delete merged.model;
   for (const key of new Set([...Object.keys(next), ...Object.keys(merged)])) {
     if (!same(merged[key], next[key])) log.note('KEEP', key);
     else if (!same(old?.[key], next[key])) log.note('UPDATE', key);
@@ -171,6 +183,11 @@ export function preserve(active, staged, skills, stagedSkills, base, oldSkills) 
     const count = Object.keys(servers).length;
     const plugins = Array.isArray(config.plugins) ? config.plugins.length : 0;
     console.log('[INVENTORY] ' + scope + ' MCP=' + count + ' plugins=' + plugins);
+    for (const [index, [name, server]] of Object.entries(servers).entries()) {
+      if (name === 'bitrix24' || same(server, next.mcp?.servers?.[name])) continue;
+      const type = ['local', 'remote'].includes(server?.type) ? server.type : 'custom';
+      console.log('[KEEP] MCP #' + (index + 1) + ' ' + scope + ' ' + type + (server?.disabled === true ? ' disabled' : ''));
+    }
     if (Object.hasOwn(servers, 'bitrix24')) {
       console.log('[KEEP] MCP bitrix24 ' + scope + (servers.bitrix24?.disabled === true ? ' disabled' : ''));
     }

@@ -172,7 +172,13 @@ if [[ -n "$previous" ]]; then
 fi
 build_tree "$SRC" "$STAGE_CONFIG" "$STAGE_SKILLS"
 
+# Never pass the installer GitHub credentials into user-controlled package or plugin code.
+unset GH_TOKEN GITHUB_TOKEN
 echo '=== DISTRIBUTION REPORT ==='
+if [[ "${OPENCHAMBER_REF:-}" =~ ^[a-f0-9]{40}$ && "${EXPECTED_OPENCHAMBER_VERSION:-}" =~ ^[0-9.]+$ ]]; then
+  echo "OpenChamber RU $EXPECTED_OPENCHAMBER_VERSION app=$OPENCHAMBER_REF"
+fi
+[[ "$OPENCODE_INSTALL_VERSION" =~ ^[0-9.]+$ && "$CONFIG_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
 echo "OpenCode $OPENCODE_INSTALL_VERSION previous=${previous:-unknown} candidate=$CONFIG_SHA"
 if ! node "$helper" merge "$CONFIG_HOME" "$STAGE_CONFIG" "$SKILLS_HOME" "$STAGE_SKILLS" "$base" "$old_skills"; then
   echo '=== END DISTRIBUTION REPORT (BLOCKED) ==='

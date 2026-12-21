@@ -59,8 +59,12 @@ NODE
 sha256sum "$config"/{secrets/bitrix24-mcp.token,skills/bitrix24/SKILL.md,plugins/opencode-web-reboot/index.js,commands/Personal.md,tools/user.ts,agents/User.md,opencode.jsonc} \
     "$skills/telegram-send/SKILL.md" "$HOME/.config/opencode.env" "$profile"/{extensions.json,settings.json,extensions/server-browser/config.json,secrets/external.token} > "$tmp/expected"
 # Exercise the exact runtime-user backup/restore code without a system service.
+mkdir -p "$HOME/.local/bin"
+ln -s "$(command -v node)" "$HOME/.local/bin/node"
+(
 source scripts/bootstrap-runtime-tools.sh
 configure_server_browser
+)
 source <(sed -n '/^opencode_generation() {$/,/^}$/p' scripts/install-openchamber-unified.sh)
 user_run() { "$@"; }
 export OPENCODE_UNIFIED_CUTOVER=12345678123456781234567812345678

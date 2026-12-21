@@ -32,7 +32,10 @@ function normalize(entry) {
   throw Error('Invalid plugin entry');
 }
 function spec(entry) { return typeof entry === 'string' ? entry : entry.package; }
-function identity(entry) { return spec(entry).replace(/(@[^/@]+)$/, ''); }
+function identity(entry) {
+  const name = spec(entry);
+  return /^(?:@[^/]+\/)?[\w.-]+@[^/@]+$/.test(name) ? name.slice(0, name.lastIndexOf('@')) : name;
+}
 
 function pluginMap(config) {
   const entries = new Map();
@@ -60,7 +63,7 @@ function choose(base, user, next, keys) {
   const container = section === 'mcp' && (keys.length === 1 || (keys.length === 2 && group === 'servers'));
   if (!container && same(user, base)) return next;
   if (object(user) && object(next) && (base === undefined || object(base))) {
-    if ((section === 'mcp' && !container) || (section === 'providers' && keys.length >= 2)) {
+    if (section === 'plugins' || (section === 'mcp' && !container) || (section === 'providers' && keys.length >= 2)) {
       throw Error('Endpoint conflict');
     }
     const result = [];

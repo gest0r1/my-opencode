@@ -89,3 +89,18 @@ test('tree merge uses pristine bytes, keeps preferences and private modes, refus
   write(user,'.runtime-source.json','{"source_revision":"other"}');
   assert.throws(()=>previousRevision(user,'our/repo'),/Unknown/);
 });
+
+test('credentials never follow a plugin version change and token files are never replaced', t => {
+  const pkg = (version, options = {}) => ({plugins:[{package:'@owner/plugin@' + version, options}]});
+  assert.throws(() => merge(pkg(1), pkg(1,{token:'private'}), pkg(2)), /plugins/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'credentials-'));
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const [base,user,next] = ['base','user','next'].map(p=>path.join(root,p));
+  for (const dir of [base,user,next]) {
+    fs.mkdirSync(path.join(dir,'secrets'), {recursive:true});
+    fs.writeFileSync(path.join(dir,'opencode.json'),'{}');
+    fs.writeFileSync(path.join(dir,'secrets/local'),dir === next ? 'new' : 'original');
+  }
+  assert.throws(() => preserve(user,next,path.join(root,'skills'),path.join(root,'new-skills'),base),/conflicts/);
+  assert.equal(fs.readFileSync(path.join(user,'secrets/local'),'utf8'),'original');
+});
