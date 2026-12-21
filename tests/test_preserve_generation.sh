@@ -20,7 +20,7 @@ case "$*" in
   *) exit 91 ;;
 esac
 GH
-printf '#!/bin/sh\necho 2.6.4\n' > "$HOME/.opencode/bin/opencode"
+printf '#!/bin/sh\nmkdir -p "$HOME/.config/opencode"\necho 2.6.4\n' > "$HOME/.opencode/bin/opencode"
 if [[ -n "${TEST_OPENCODE_BINARY:-}" ]]; then cp "$TEST_OPENCODE_BINARY" "$HOME/.opencode/bin/opencode"; fi
 chmod +x "$tmp/bin/gh" "$HOME/.opencode/bin/opencode"
 generation() { bash scripts/install-opencode-generation.sh >> "$tmp/log" 2>&1; }

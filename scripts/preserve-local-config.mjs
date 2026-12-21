@@ -24,7 +24,8 @@ function inventory(root, skills) {
     const info = stat(file);
     if (!info) return;
     if (info.isDirectory()) {
-      files.set(relative, { mode: info.mode & 0o777, hash: 'dir' });
+      // OpenCode --version creates an empty config root even before first activation.
+      if (relative) files.set(relative, { mode: info.mode & 0o777, hash: 'dir' });
       for (const name of fs.readdirSync(file).sort()) {
         if (!skills && !relative && name === 'node_modules') continue;
         visit(path.join(relative, name));
