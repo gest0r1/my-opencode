@@ -11,7 +11,12 @@ config="$HOME/.config/opencode"
 profile="$HOME/.config/openchamber"
 skills="$HOME/.agents/skills"
 mkdir -p "$tmp/bin" "$HOME/.opencode/bin"
-[[ ! -w /usr/local/bin ]] || { echo 'Run as an unprivileged user'; exit 2; }
+# Hosted runners can write /usr/local/bin. Always confine the new launcher to HOME.
+export OPENCODE_USER_LAUNCHER_ONLY=1
+if [[ -n "${PREVIOUS_SHA:-}" && -w /usr/local/bin ]]; then
+  echo 'Older installers require an unprivileged account without global launcher access'
+  exit 2
+fi
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/bash
 case "$*" in
@@ -31,6 +36,7 @@ if [[ -n "${PREVIOUS_SHA:-}" ]]; then
 else
   generation
 fi
+[[ -x "$HOME/.local/bin/opencode" ]]
 if grep -q bitrix24 "$config/opencode.json"; then exit 1; fi
 mkdir -p "$config"/{secrets,skills/bitrix24,plugins/opencode-web-reboot} "$skills/telegram-send" "$profile"/{secrets,extensions/server-browser}
 printf 'TEST_SECRET_VALUE' > "$config/secrets/bitrix24-mcp.token"

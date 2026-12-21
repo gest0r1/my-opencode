@@ -442,7 +442,7 @@ EOF
 ensure_shell_env_loader "$HOME/.bashrc"
 ensure_shell_env_loader "$HOME/.profile"
 
-if [[ -d /usr/local/bin && -w /usr/local/bin ]]; then
+if [[ "${OPENCODE_USER_LAUNCHER_ONLY:-0}" != 1 && -d /usr/local/bin && -w /usr/local/bin ]]; then
   LAUNCHER="/usr/local/bin/opencode"
 else
   mkdir -p "$HOME/.local/bin"
