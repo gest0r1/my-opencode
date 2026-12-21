@@ -42,6 +42,7 @@ printf '{"paths":["private"],"capabilityGrants":{"private":["read"]}}' > "$profi
 for file in skills/bitrix24/SKILL.md plugins/opencode-web-reboot/index.js commands/Personal.md tools/user.ts agents/User.md; do
   echo 'local' > "$config/$file"
 done
+printf '%s\n' '---' 'name: User' 'mode: subagent' '---' 'personal' > "$config/agents/User.md"
 echo 'personal' > "$skills/telegram-send/SKILL.md"
 echo '{ // custom
   "mcp":{"servers":{"localOnly":{"type":"local","command":["true"]}}}, "plugins":["jsonc-plugin"],}' > "$config/opencode.jsonc"
