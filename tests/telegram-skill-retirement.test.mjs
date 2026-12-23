@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { preserve } from '../scripts/preserve-local-config.mjs';
 import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,33 +15,24 @@ test('retired telegram-send is absent from the installed source', async () => {
   );
 });
 
-test('generation migration removes legacy Telegram copies but preserves user skills', async () => {
-  const installer = await readFile(join(repoRoot, 'scripts/install-opencode-generation.sh'), 'utf8');
-  const cleanup = installer.match(/^rm -rf -- "\$STAGE_CONFIG\/skills\/telegram-send" "\$STAGE_SKILLS\/telegram-send"$/m);
-  assert.ok(cleanup, 'staged generation must retire both copies of telegram-send');
-  const root = await mkdtemp(join(tmpdir(), 'telegram-skill-retirement-'));
-  const config = join(root, 'config with spaces');
-  const skills = join(root, 'skills with spaces');
+test('generation keeps existing Telegram and independent skills in both roots', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'telegram-skill-'));
+  const [config, skills, staged, stagedSkills] = ['config', 'skills', 'new config', 'new skills'].map(p => join(root, p));
   try {
-    for (const dir of [
-      join(config, 'skills/telegram-send'),
-      join(config, 'skills/my-custom'),
-      join(skills, 'telegram-send'),
-      join(skills, 'my-custom'),
-    ]) {
-      await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, 'SKILL.md'), 'fixture');
+    await mkdir(staged);
+    await mkdir(stagedSkills);
+    await writeFile(join(staged, 'opencode.json'), '{}');
+    for (const dir of [join(config, 'skills'), skills]) {
+      for (const name of ['telegram-send', 'my-custom']) {
+        await mkdir(join(dir, name), { recursive: true });
+        await writeFile(join(dir, name, 'SKILL.md'), 'fixture');
+      }
     }
-    const run = spawnSync('bash', ['-e', '-c', cleanup[0]], {
-      env: { ...process.env, STAGE_CONFIG: config, STAGE_SKILLS: skills },
-      encoding: 'utf8',
-    });
-    assert.equal(run.status, 0, run.stderr);
-    await assert.rejects(access(join(config, 'skills/telegram-send')), { code: 'ENOENT' });
-    await assert.rejects(access(join(skills, 'telegram-send')), { code: 'ENOENT' });
-    await access(join(config, 'skills/my-custom/SKILL.md'));
-    await access(join(skills, 'my-custom/SKILL.md'));
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+    preserve(config, staged, skills, stagedSkills);
+    for (const dir of [join(staged, 'skills'), stagedSkills]) {
+      for (const name of ['telegram-send', 'my-custom']) {
+        assert.equal(await readFile(join(dir, name, 'SKILL.md'), 'utf8'), 'fixture');
+      }
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

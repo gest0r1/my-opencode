@@ -4,7 +4,8 @@ on:
     branches: [main]
     paths:
       - scripts/merge-user-plugins.mjs
-      - config/opencode/plugin-policy.json
+      - scripts/preserve-local-config.mjs
+      - tests/test_preserve_generation.sh
       - tests/test_user_plugins.mjs
       - install-openchamber.sh
       - install.sh
@@ -42,7 +43,8 @@ on:
   pull_request:
     paths:
       - scripts/merge-user-plugins.mjs
-      - config/opencode/plugin-policy.json
+      - scripts/preserve-local-config.mjs
+      - tests/test_preserve_generation.sh
       - tests/test_user_plugins.mjs
       - install-openchamber.sh
       - install.sh
@@ -109,10 +111,16 @@ jobs:
           node --check scripts/normalize-opencode-agent-permissions.mjs
           node --check scripts/preserve-agent-colors.mjs
           node --check scripts/merge-user-plugins.mjs
+          node --check scripts/preserve-local-config.mjs
           bash tests/test_security_history_guards.sh
           node scripts/check-opencode-pins.mjs
           grep -Fq 'bash -s -- --version "$OPENCODE_INSTALL_VERSION"' scripts/install-opencode-generation.sh
           git diff --check
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Verify clean install, repeat update and concurrent edit
+        run: bash tests/test_preserve_generation.sh
       - name: Verify canonical OpenCode agent installation
         run: |
           set -Eeuo pipefail

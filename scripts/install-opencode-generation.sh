@@ -102,6 +102,10 @@ if [[ "$PHASE" == activate ]]; then
   STAGE_SKILLS="$PREPARED_SKILLS"
   [[ -d "$STAGE_CONFIG" && -d "$STAGE_SKILLS" ]]
   node "$SRC/scripts/installed-provenance.mjs" verify "$STAGE_CONFIG"
+  helper="$SRC/scripts/preserve-local-config.mjs"
+  inputs="$(cat "$CUTOVER_DIR/inputs")"
+  candidate="$(node "$helper" fingerprint "$STAGE_CONFIG" "$STAGE_SKILLS")"
+  [[ "$candidate" == "$(cat "$CUTOVER_DIR/candidate")" ]] || { echo '[CONFLICT] Staged files changed' >&2; exit 1; }
 else
 mkdir -p "$SRC" "$CONFIG_PARENT" "$SKILLS_PARENT" "$STATE_ROOT"
 
@@ -125,66 +129,62 @@ tar -xzf "$ARCHIVE" -C "$SRC" --strip-components=1
 STAGE_CONFIG="$(mktemp -d "$CONFIG_PARENT/.opencode-stage.XXXXXXXX")"
 STAGE_SKILLS="$(mktemp -d "$SKILLS_PARENT/.skills-stage.XXXXXXXX")"
 
-# Repo source mirrors still use some V1 singular names. Never expose those
-# singular roots to OpenCode V2; map them into canonical plural runtime paths.
-shopt -s dotglob nullglob
-for entry in "$SRC/config/opencode/"*; do
-  case "$(basename "$entry")" in
-    agent|command|tool) continue ;;
-  esac
-  cp -a "$entry" "$STAGE_CONFIG/"
-done
-shopt -u dotglob nullglob
+# Materialize both repository trees with the same trusted installer. Never
+# execute scripts from the historical archive or use installed bytes as base.
+build_tree() {
+  local dist=$1 config=$2 skills=$3 entry
+  mkdir -p "$config/agents" "$config/commands" "$config/tools" "$skills"
+  shopt -s dotglob nullglob
+  for entry in "$dist/config/opencode/"*; do
+    case "$(basename "$entry")" in
+      agent|command|tool|node_modules|.runtime-source.json) continue ;;
+    esac
+    cp -a "$entry" "$config/"
+  done
+  shopt -u dotglob nullglob
+  if [[ -d "$dist/config/opencode/command" ]]; then
+    cp -a "$dist/config/opencode/command/." "$config/commands/"
+  fi
+  if [[ -d "$dist/config/opencode/tool" ]]; then
+    find "$dist/config/opencode/tool" -maxdepth 1 -type f \( -name '*.ts' -o -name '*.js' \) -print0 |
+      while IFS= read -r -d '' tool_file; do cp -a "$tool_file" "$config/tools/"; done
+  fi
+  bash "$SRC/scripts/install-opencode-agents.sh" "$dist/config/opencode/agent" "$config/agents"
+  node "$SRC/scripts/materialize-opencode-trusted-paths.mjs" "$config/agents" "$HOME"
+  cp -a "$dist/config/agents/skills/." "$skills/"
+}
 
-mkdir -p "$STAGE_CONFIG/agents" "$STAGE_CONFIG/commands" "$STAGE_CONFIG/tools"
-if [[ -d "$SRC/config/opencode/command" ]]; then
-  cp -a "$SRC/config/opencode/command/." "$STAGE_CONFIG/commands/"
+helper="$SRC/scripts/preserve-local-config.mjs"
+inputs="$(node "$helper" fingerprint "$CONFIG_HOME" "$SKILLS_HOME")"
+previous="$(node "$helper" revision "$CONFIG_HOME" "$REPO")"
+base=''
+old_skills=''
+if [[ -n "$previous" ]]; then
+  base="$TMP_DIR/base"
+  old_skills="$TMP_DIR/base-skills"
+  old_source="$SRC"
+  if [[ "$previous" != "$CONFIG_SHA" ]]; then
+    old_source="$TMP_DIR/previous"
+    mkdir "$old_source"
+    gh api "repos/$REPO/tarball/$previous" | tar -xz -C "$old_source" --strip-components=1
+  fi
+  build_tree "$old_source" "$base" "$old_skills"
 fi
-# Only direct tool definition files are activated. The old tool/env helper
-# subtree is not a callable tool definition and is intentionally retired.
-if [[ -d "$SRC/config/opencode/tool" ]]; then
-  find "$SRC/config/opencode/tool" -maxdepth 1 -type f \( -name '*.ts' -o -name '*.js' \) -print0 |
-    while IFS= read -r -d '' tool_file; do
-      cp -a "$tool_file" "$STAGE_CONFIG/tools/"
-    done
+build_tree "$SRC" "$STAGE_CONFIG" "$STAGE_SKILLS"
+
+# Never pass the installer GitHub credentials into user-controlled package or plugin code.
+unset GH_TOKEN GITHUB_TOKEN
+echo '=== DISTRIBUTION REPORT ==='
+if [[ "${OPENCHAMBER_REF:-}" =~ ^[a-f0-9]{40}$ && "${EXPECTED_OPENCHAMBER_VERSION:-}" =~ ^[0-9.]+$ ]]; then
+  echo "OpenChamber RU $EXPECTED_OPENCHAMBER_VERSION app=$OPENCHAMBER_REF"
 fi
-
-# Preserve canonical user agents; repository-managed names remain authoritative.
-if [[ -d "$CONFIG_HOME/agents" ]]; then
-  cp -a "$CONFIG_HOME/agents/." "$STAGE_CONFIG/agents/"
+[[ "$OPENCODE_INSTALL_VERSION" =~ ^[0-9.]+$ && "$CONFIG_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
+echo "OpenCode $OPENCODE_INSTALL_VERSION previous=${previous:-unknown} candidate=$CONFIG_SHA"
+if ! node "$helper" merge "$CONFIG_HOME" "$STAGE_CONFIG" "$SKILLS_HOME" "$STAGE_SKILLS" "$base" "$old_skills"; then
+  echo '=== END DISTRIBUTION REPORT (BLOCKED) ==='
+  exit 1
 fi
-bash "$SRC/scripts/install-opencode-agents.sh" \
-  "$SRC/config/opencode/agent" \
-  "$STAGE_CONFIG/agents"
-
-# Host-specific command spellings are derived only after source normalization.
-# User agents are excluded: materialize only the repository-managed catalog.
-MANAGED_PATHS="$(mktemp -d "$TMP_DIR/managed-paths.XXXXXXXX")"
-while IFS= read -r -d '' file; do
-  name=$(sed -n 's/^name: *//p' "$file" | head -1 | tr -d '\"')
-  cp "$STAGE_CONFIG/agents/$name.md" "$MANAGED_PATHS/"
-done < <(find "$SRC/config/opencode/agent" -name '*.md' -type f -print0)
-node "$SRC/scripts/materialize-opencode-trusted-paths.mjs" "$MANAGED_PATHS" "$HOME"
-cp "$MANAGED_PATHS/"*.md "$STAGE_CONFIG/agents/"
-
-# Skills preserve the previous overlay semantics, but are prepared as a full
-# tree and swapped atomically together with the config.
-if [[ -d "$SKILLS_HOME" ]]; then
-  cp -a "$SKILLS_HOME/." "$STAGE_SKILLS/"
-fi
-cp -a "$SRC/config/agents/skills/." "$STAGE_SKILLS/"
-rm -rf -- "$STAGE_SKILLS/bitrix24"
-
-# Remove known retired managed artifacts from the candidate tree.
-rm -f -- "$STAGE_CONFIG/env.example"
-rm -rf -- "$STAGE_CONFIG/skills/bitrix24"
-# The old curl-based telegram-send skill conflicts with OpenChamber's built-in
-# openchamber_notify Telegram action. Purge even a previously installed copy
-# from both runtime skill roots; do not touch unrelated user skills.
-rm -rf -- "$STAGE_CONFIG/skills/telegram-send" "$STAGE_SKILLS/telegram-send"
-
-# Merge user plugins before validation/atomic commit; parsing errors preserve active config.
-node "$SRC/scripts/merge-user-plugins.mjs" "$CONFIG_HOME" "$STAGE_CONFIG" "$SRC/config/opencode/plugin-policy.json"
+echo '=== END DISTRIBUTION REPORT (STAGED) ==='
 
 # V2 local plugins resolve external dependencies from the config directory.
 # Install them before commit so an unavailable/incompatible dependency cannot
@@ -264,7 +264,9 @@ if [[ "$PHASE" == prepare ]]; then
   (umask 077; mkdir "$CUTOVER_DIR")
   mkdir -p "$CUTOVER_DIR/source/config" "$CUTOVER_DIR/source/scripts"
   cp "$SRC/config/opencode.env.example" "$CUTOVER_DIR/source/config/"
-  cp "$SRC/scripts/installed-provenance.mjs" "$CUTOVER_DIR/source/scripts/"
+  cp "$SRC/scripts/"{installed-provenance,preserve-local-config,merge-user-plugins,preserve-agent-colors}.mjs "$CUTOVER_DIR/source/scripts/"
+  printf '%s\n' "$inputs" > "$CUTOVER_DIR/inputs"
+  node "$helper" fingerprint "$STAGE_CONFIG" "$STAGE_SKILLS" > "$CUTOVER_DIR/candidate"
   if [[ "${OPENCODE_SKIP_BINARY_INSTALL:-0}" != 1 ]]; then
     mkdir "$CUTOVER_DIR/binary-home"
     curl -fsSL https://opencode.ai/v2/install | HOME="$CUTOVER_DIR/binary-home" bash -s -- --version "$OPENCODE_INSTALL_VERSION"
@@ -277,6 +279,24 @@ if [[ "$PHASE" == prepare ]]; then
   STAGE_SKILLS=''
   printf '%s\n' "$CONFIG_SHA $OPENCODE_INSTALL_VERSION" > "$CUTOVER_DIR/prepared"
   exit 0
+fi
+
+check_inputs() {
+  local current
+  current="$(node "$helper" fingerprint "$CONFIG_HOME" "$SKILLS_HOME")"
+  [[ "$inputs" == "$current" ]] || { echo '[CONFLICT] Local files changed during staging. Retry the update.' >&2; exit 1; }
+}
+check_inputs
+if [[ -z "$PHASE" && ( -d "$CONFIG_HOME" || -d "$SKILLS_HOME" ) ]]; then
+  backup="$(mktemp -d "$STATE_ROOT/opencode-backup.XXXXXXXX")"
+  (
+    cd "$HOME"
+    for item in .config/opencode .agents/skills .config/opencode.env .opencode/bin/opencode; do
+      if [[ -e "$item" || -L "$item" ]]; then cp -a --parents -- "$item" "$backup"; fi
+    done
+    touch "$backup/complete"
+  )
+  echo "Backup: $backup"
 fi
 
 # ---- Binary phase: only after config/plugin validation --------------------
@@ -341,6 +361,10 @@ rollback_transaction() {
   set -e
 }
 
+check_inputs
+if [[ "$PHASE" == activate && -f "$STATE_ROOT/openchamber-cutover-$CUTOVER/guarded" ]]; then
+  touch "$STATE_ROOT/openchamber-cutover-$CUTOVER/swapping"
+fi
 if [[ -e "$CONFIG_HOME" ]]; then
   mv "$CONFIG_HOME" "$CONFIG_BACKUP"
   had_config=1
@@ -354,7 +378,7 @@ STAGE_CONFIG=''
 config_committed=1
 
 if [[ -e "$SKILLS_HOME" ]]; then
-  mv "$SKILLS_HOME" "$SKILLS_BACKUP"
+  if ! mv "$SKILLS_HOME" "$SKILLS_BACKUP"; then rollback_transaction; exit 1; fi
   had_skills=1
 fi
 if ! mv "$STAGE_SKILLS" "$SKILLS_HOME"; then
@@ -376,7 +400,7 @@ rm -rf -- "$CONFIG_BACKUP" "$SKILLS_BACKUP"
 
 # ---- Persistent env --------------------------------------------------------
 
-if [[ ! -f "$ENV_FILE" ]]; then
+if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   ENV_NEW="$(mktemp "$CONFIG_PARENT/.opencode.env.XXXXXXXX")"
   cp "$SRC/config/opencode.env.example" "$ENV_NEW"
   echo "Создан $ENV_FILE — добавь необходимые MCP/интеграционные секреты."
@@ -384,13 +408,6 @@ if [[ ! -f "$ENV_FILE" ]]; then
   mv -f "$ENV_NEW" "$ENV_FILE"
 else
   echo "$ENV_FILE уже существует — не перезаписываю."
-fi
-
-if [[ -f "$ENV_FILE" ]]; then
-  ENV_TMP="$(mktemp "$CONFIG_PARENT/.opencode.env.clean.XXXXXXXX")"
-  grep -Ev '^[[:space:]]*(OPENAI_API_KEY|OPENCODE_API_KEY|YONOTE_API_KEY|YANDEX_METRIKA_TOKEN)=' "$ENV_FILE" > "$ENV_TMP" || true
-  chmod 600 "$ENV_TMP"
-  mv -f "$ENV_TMP" "$ENV_FILE"
 fi
 
 # ---- Shell env + managed launcher -----------------------------------------
@@ -425,7 +442,7 @@ EOF
 ensure_shell_env_loader "$HOME/.bashrc"
 ensure_shell_env_loader "$HOME/.profile"
 
-if [[ -d /usr/local/bin && -w /usr/local/bin ]]; then
+if [[ "${OPENCODE_USER_LAUNCHER_ONLY:-0}" != 1 && -d /usr/local/bin && -w /usr/local/bin ]]; then
   LAUNCHER="/usr/local/bin/opencode"
 else
   mkdir -p "$HOME/.local/bin"
@@ -462,14 +479,6 @@ EOF
   else
     echo "Не изменяю существующий $LAUNCHER: он не управляется my-opencode." >&2
   fi
-fi
-
-# Apply env in this installer shell only after the transaction committed.
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$ENV_FILE"
-  set +a
 fi
 
 # Final invariants: no active legacy plugin/agent paths and local V2 plugin
